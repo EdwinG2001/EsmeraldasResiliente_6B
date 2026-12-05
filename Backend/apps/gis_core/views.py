@@ -26,11 +26,28 @@ def _crear_punto_espacial(lon, lat):
 
 from django.utils import timezone
 from django.db.models import Q
-from .models import ZonaRiesgo, CapaHidricaVial, InfraestructuraEsencial
+from .models import (
+    ZonaRiesgo,
+    CapaHidricaVial,
+    InfraestructuraEsencial,
+    ZonaEmergenciaActiva,
+    NotificacionEmergencia,
+)
 from .serializers import (
     ZonaRiesgoGeoSerializer,
     CapaHidricaVialGeoSerializer,
-    InfraestructuraEsencialGeoSerializer
+    InfraestructuraEsencialGeoSerializer,
+    ZonaEmergenciaActivaSerializer,
+    NotificacionEmergenciaSerializer,
+)
+from .services import (
+    construir_poligono_afectacion,
+    construir_poligono_aviso_externo,
+    distancia_punto_a_poligono_metros,
+    obtener_alertas_para_usuario,
+    previsualizar_impacto_zona,
+    recalcular_clasificacion_incidentes_activos,
+    sincronizar_zona_y_notificaciones,
 )
 
 class ZonasRiesgoGeoJSONAPIView(generics.ListAPIView):
@@ -262,5 +279,413 @@ class InfraestructuraDetailUpdateDeleteAPIView(generics.RetrieveUpdateDestroyAPI
         instance.delete()
         return Response({
             'mensaje': f'Infraestructura "{nombre}" eliminada correctamente.'
+        }, status=status.HTTP_200_OK)
+
+
+def _parse_bool(val, default=False):
+    if val is None:
+        return default
+    if isinstance(val, bool):
+        return val
+    return str(val).strip().lower() in ('true', '1', 'yes', 'si', 'sí')
+
+
+def _parse_float(val, default):
+    try:
+        if val is None or str(val).strip() == '':
+            return float(default)
+        return float(val)
+    except (ValueError, TypeError):
+        return float(default)
+
+
+def _extract_zone_geometry_params(data, existing=None):
+    tipo_geom = (data.get('tipo_geometria') or (existing.tipo_geometria if existing else 'CIRCULO')).upper()
+    if tipo_geom not in ('CIRCULO', 'CUADRADO'):
+        tipo_geom = 'CIRCULO'
+
+    default_lat = existing.centro.y if existing and existing.centro else 0.9681
+    default_lon = existing.centro.x if existing and existing.centro else -79.6582
+    lat = _parse_float(data.get('centro_lat', data.get('lat')), default_lat)
+    lon = _parse_float(data.get('centro_lon', data.get('lon', data.get('lng'))), default_lon)
+
+    radio_m = max(50.0, min(20000.0, _parse_float(
+        data.get('radio_afectacion_metros'),
+        existing.radio_afectacion_metros if existing else 300.0,
+    )))
+    ancho_m = max(50.0, min(30000.0, _parse_float(
+        data.get('ancho_metros'),
+        existing.ancho_metros if existing else 600.0,
+    )))
+    alto_m = max(50.0, min(30000.0, _parse_float(
+        data.get('alto_metros'),
+        existing.alto_metros if existing else 600.0,
+    )))
+
+    nucleo_ref_m = radio_m if tipo_geom == 'CIRCULO' else max(ancho_m, alto_m) / 2.0
+
+    # Regla de negocio: el rango externo siempre es al menos +150 m mayor que el núcleo afectado
+    if 'radio_aviso_externo_metros' in data and data.get('radio_aviso_externo_metros') not in (None, ''):
+        total_ext_m = _parse_float(data.get('radio_aviso_externo_metros'), nucleo_ref_m + 150.0)
+        total_ext_m = max(nucleo_ref_m + 150.0, min(25000.0 + nucleo_ref_m, total_ext_m))
+        margen_extra_m = max(150.0, total_ext_m - nucleo_ref_m)
+        radio_ext_km = round(margen_extra_m / 1000.0, 4)
+    else:
+        raw_km = _parse_float(
+            data.get('radio_aviso_externo_km'),
+            existing.radio_aviso_externo_km if existing else 0.15,
+        )
+        margen_extra_m = max(150.0, min(25000.0, raw_km * 1000.0))
+        radio_ext_km = round(margen_extra_m / 1000.0, 4)
+        total_ext_m = nucleo_ref_m + margen_extra_m
+
+    return {
+        'tipo_geometria': tipo_geom,
+        'centro_lat': lat,
+        'centro_lon': lon,
+        'radio_afectacion_metros': radio_m,
+        'ancho_metros': ancho_m,
+        'alto_metros': alto_m,
+        'radio_aviso_externo_km': radio_ext_km,
+        'margen_externo_metros': round(margen_extra_m),
+        'radio_aviso_externo_metros': round(total_ext_m),
+    }
+
+
+class PrevisualizarZonaEmergenciaAPIView(APIView):
+    """
+    Calcula en vivo (sin guardar) el impacto PostGIS de un círculo o cuadrado
+    sobre familias censadas, usuarios y alarmas/incidentes activos dentro del núcleo
+    y en el anillo perimetral externo (+150 m mínimo).
+    """
+    permission_classes = [permissions.AllowAny]
+
+    def post(self, request):
+        data = request.data or {}
+        g = _extract_zone_geometry_params(data)
+        tipo_evento = (data.get('tipo_evento') or 'INUNDACION').strip().upper()
+        titulo = (data.get('titulo') or data.get('sector') or 'Zona de Emergencia').strip()
+        nivel_alerta = (data.get('nivel_alerta') or 'ROJA').strip().upper()
+        alcance_global = _parse_bool(data.get('alcance_global'), default=False)
+
+        resultado = previsualizar_impacto_zona(
+            tipo_geometria=g['tipo_geometria'],
+            centro_lat=g['centro_lat'],
+            centro_lon=g['centro_lon'],
+            radio_afectacion_metros=g['radio_afectacion_metros'],
+            ancho_metros=g['ancho_metros'],
+            alto_metros=g['alto_metros'],
+            radio_aviso_externo_km=g['radio_aviso_externo_km'],
+            tipo_evento=tipo_evento,
+            titulo=titulo,
+            nivel_alerta=nivel_alerta,
+            alcance_global=alcance_global,
+        )
+        resultado['margen_externo_metros'] = g['margen_externo_metros']
+        resultado['radio_aviso_externo_metros'] = g['radio_aviso_externo_metros']
+        return Response(resultado, status=status.HTTP_200_OK)
+
+
+class ZonaEmergenciaListCreateAPIView(APIView):
+    """
+    Lista las zonas de emergencia (activas o históricas) y permite emitir una nueva zona
+    (círculo o cuadrado) con disparo automático de notificaciones y escalamiento de alarmas.
+    """
+    permission_classes = [permissions.AllowAny]
+
+    def get(self, request):
+        qs = ZonaEmergenciaActiva.objects.select_related('emitida_por').all()
+        solo_activas = request.query_params.get('solo_activas')
+        if solo_activas is not None and str(solo_activas).lower() == 'true':
+            qs = qs.filter(activa=True)
+        serializer = ZonaEmergenciaActivaSerializer(qs, many=True)
+        return Response(serializer.data, status=status.HTTP_200_OK)
+
+    def post(self, request):
+        data = request.data or {}
+        g = _extract_zone_geometry_params(data)
+
+        sector = (data.get('sector') or 'Sector Afectado Esmeraldas').strip()
+        titulo = (data.get('titulo') or f"Emergencia en {sector}").strip()
+        tipo_evento = (data.get('tipo_evento') or 'INUNDACION').strip().upper()
+        nivel_alerta = (data.get('nivel_alerta') or 'ROJA').strip().upper()
+        if nivel_alerta not in ('ROJA', 'NARANJA', 'AMARILLA'):
+            nivel_alerta = 'ROJA'
+        mensaje_alerta = (
+            data.get('mensaje_alerta')
+            or data.get('mensaje')
+            or f'Emergencia activa por {tipo_evento.replace("_", " ").lower()} en {sector}.'
+        ).strip()
+        instrucciones = (
+            data.get('instrucciones_evacuacion')
+            or data.get('instrucciones')
+            or 'Dirigirse a zona segura o albergue temporal más cercano.'
+        ).strip()
+        alcance_global = _parse_bool(data.get('alcance_global'), default=False)
+
+        geom_afectacion = construir_poligono_afectacion(
+            tipo_geometria=g['tipo_geometria'],
+            centro_lat=g['centro_lat'],
+            centro_lon=g['centro_lon'],
+            radio_m=g['radio_afectacion_metros'],
+            ancho_m=g['ancho_metros'],
+            alto_m=g['alto_metros'],
+        )
+        geom_externo = construir_poligono_aviso_externo(
+            geom_afectacion=geom_afectacion,
+            tipo_geometria=g['tipo_geometria'],
+            centro_lat=g['centro_lat'],
+            centro_lon=g['centro_lon'],
+            radio_afectacion_m=g['radio_afectacion_metros'],
+            ancho_m=g['ancho_metros'],
+            alto_m=g['alto_metros'],
+            radio_externo_km=g['radio_aviso_externo_km'],
+        )
+
+        user = request.user if request.user.is_authenticated else None
+        zona = ZonaEmergenciaActiva.objects.create(
+            titulo=titulo,
+            sector=sector,
+            tipo_evento=tipo_evento,
+            nivel_alerta=nivel_alerta,
+            mensaje_alerta=mensaje_alerta,
+            instrucciones_evacuacion=instrucciones,
+            tipo_geometria=g['tipo_geometria'],
+            centro=_crear_punto_espacial(g['centro_lon'], g['centro_lat']),
+            radio_afectacion_metros=g['radio_afectacion_metros'],
+            ancho_metros=g['ancho_metros'],
+            alto_metros=g['alto_metros'],
+            geometria_afectacion=geom_afectacion,
+            radio_aviso_externo_km=g['radio_aviso_externo_km'],
+            geometria_aviso_externo=geom_externo,
+            alcance_global=alcance_global,
+            activa=True,
+            emitida_por=user,
+        )
+        sincronizar_zona_y_notificaciones(zona)
+        zona.refresh_from_db()
+
+        serializer = ZonaEmergenciaActivaSerializer(zona)
+        return Response({
+            'mensaje': f'Zona de emergencia "{zona.titulo}" activada y alarmas/notificaciones sincronizadas.',
+            'zona': serializer.data,
+        }, status=status.HTTP_201_CREATED)
+
+
+class ZonaEmergenciaDetailAPIView(APIView):
+    """
+    Consulta, redimensiona/mueve/actualiza o desactiva/elimina una ZonaEmergenciaActiva,
+    recalculando automáticamente métricas, notificaciones y escalamiento de incidentes.
+    """
+    permission_classes = [permissions.AllowAny]
+
+    def _get_object(self, pk):
+        try:
+            return ZonaEmergenciaActiva.objects.get(pk=pk)
+        except ZonaEmergenciaActiva.DoesNotExist:
+            return None
+
+    def get(self, request, pk):
+        zona = self._get_object(pk)
+        if not zona:
+            return Response({'detail': 'Zona de emergencia no encontrada.'}, status=status.HTTP_404_NOT_FOUND)
+        return Response(ZonaEmergenciaActivaSerializer(zona).data, status=status.HTTP_200_OK)
+
+    def patch(self, request, pk):
+        return self._update(request, pk)
+
+    def put(self, request, pk):
+        return self._update(request, pk)
+
+    def _update(self, request, pk):
+        zona = self._get_object(pk)
+        if not zona:
+            return Response({'detail': 'Zona de emergencia no encontrada.'}, status=status.HTTP_404_NOT_FOUND)
+
+        data = request.data or {}
+        g = _extract_zone_geometry_params(data, existing=zona)
+
+        if 'titulo' in data and str(data['titulo']).strip():
+            zona.titulo = str(data['titulo']).strip()
+        if 'sector' in data and str(data['sector']).strip():
+            zona.sector = str(data['sector']).strip()
+        if 'tipo_evento' in data and str(data['tipo_evento']).strip():
+            zona.tipo_evento = str(data['tipo_evento']).strip().upper()
+        if 'nivel_alerta' in data and str(data['nivel_alerta']).strip():
+            nv = str(data['nivel_alerta']).strip().upper()
+            if nv in ('ROJA', 'NARANJA', 'AMARILLA'):
+                zona.nivel_alerta = nv
+        if 'mensaje_alerta' in data or 'mensaje' in data:
+            msg = data.get('mensaje_alerta', data.get('mensaje'))
+            if msg is not None:
+                zona.mensaje_alerta = str(msg).strip()
+        if 'instrucciones_evacuacion' in data or 'instrucciones' in data:
+            inst = data.get('instrucciones_evacuacion', data.get('instrucciones'))
+            if inst is not None:
+                zona.instrucciones_evacuacion = str(inst).strip()
+        if 'alcance_global' in data:
+            zona.alcance_global = _parse_bool(data.get('alcance_global'), default=zona.alcance_global)
+        if 'activa' in data:
+            nueva_activa = _parse_bool(data.get('activa'), default=zona.activa)
+            zona.activa = nueva_activa
+            zona.fecha_cierre = None if nueva_activa else timezone.now()
+
+        zona.tipo_geometria = g['tipo_geometria']
+        zona.centro = _crear_punto_espacial(g['centro_lon'], g['centro_lat'])
+        zona.radio_afectacion_metros = g['radio_afectacion_metros']
+        zona.ancho_metros = g['ancho_metros']
+        zona.alto_metros = g['alto_metros']
+        zona.radio_aviso_externo_km = g['radio_aviso_externo_km']
+
+        geom_afectacion = construir_poligono_afectacion(
+            tipo_geometria=g['tipo_geometria'],
+            centro_lat=g['centro_lat'],
+            centro_lon=g['centro_lon'],
+            radio_m=g['radio_afectacion_metros'],
+            ancho_m=g['ancho_metros'],
+            alto_m=g['alto_metros'],
+        )
+        geom_externo = construir_poligono_aviso_externo(
+            geom_afectacion=geom_afectacion,
+            tipo_geometria=g['tipo_geometria'],
+            centro_lat=g['centro_lat'],
+            centro_lon=g['centro_lon'],
+            radio_afectacion_m=g['radio_afectacion_metros'],
+            ancho_m=g['ancho_metros'],
+            alto_m=g['alto_metros'],
+            radio_externo_km=g['radio_aviso_externo_km'],
+        )
+        zona.geometria_afectacion = geom_afectacion
+        zona.geometria_aviso_externo = geom_externo
+        zona.save()
+
+        sincronizar_zona_y_notificaciones(zona)
+        zona.refresh_from_db()
+
+        return Response({
+            'mensaje': f'Zona "{zona.titulo}" actualizada y perimetral re-evaluado.',
+            'zona': ZonaEmergenciaActivaSerializer(zona).data,
+        }, status=status.HTTP_200_OK)
+
+    def delete(self, request, pk):
+        zona = self._get_object(pk)
+        if not zona:
+            return Response({'detail': 'Zona de emergencia no encontrada.'}, status=status.HTTP_404_NOT_FOUND)
+        titulo = zona.titulo
+        zona.delete()
+        recalcular_clasificacion_incidentes_activos()
+        return Response({
+            'mensaje': f'Zona "{titulo}" eliminada y alarmas escaladas restauradas.',
+        }, status=status.HTTP_200_OK)
+
+
+class MisAlertasEmergenciaAPIView(APIView):
+    """
+    Retorna las alertas de emergencia aplicables al usuario (GPS actual y/o domicilio),
+    priorizando: dentro de zona afectada (ALERTA_MAXIMA) > rango perimetral 3-5 km > aviso general.
+    """
+    permission_classes = [permissions.AllowAny]
+
+    def get(self, request):
+        lat = request.query_params.get('lat')
+        lon = request.query_params.get('lon') or request.query_params.get('lng')
+        user = request.user if request.user.is_authenticated else None
+        payload = obtener_alertas_para_usuario(usuario=user, lat=lat, lon=lon)
+        return Response(payload, status=status.HTTP_200_OK)
+
+
+class ResponderNotificacionEmergenciaAPIView(APIView):
+    """Marca una notificación de emergencia como leída o registra estado ciudadano (A_SALVO / NECESITA_AYUDA)."""
+    permission_classes = [permissions.AllowAny]
+
+    def post(self, request, pk):
+        try:
+            notif = NotificacionEmergencia.objects.get(pk=pk)
+        except NotificacionEmergencia.DoesNotExist:
+            return Response({'detail': 'Notificación no encontrada.'}, status=status.HTTP_404_NOT_FOUND)
+
+        notif.leida = True
+        if not notif.fecha_lectura:
+            notif.fecha_lectura = timezone.now()
+        estado_c = (request.data.get('estado_ciudadano') or '').strip().upper()
+        if estado_c in ('PENDIENTE', 'A_SALVO', 'NECESITA_AYUDA'):
+            notif.estado_ciudadano = estado_c
+        notif.save(update_fields=['leida', 'fecha_lectura', 'estado_ciudadano'])
+
+        return Response(NotificacionEmergenciaSerializer(notif).data, status=status.HTTP_200_OK)
+
+
+class PuntosAfectadosMapaAPIView(APIView):
+    """
+    Carga unificada de puntos territoriales para el mapa de Sala de Crisis y Emisor de Alertas:
+    - Zonas de emergencia activas
+    - Viviendas censadas (FamiliaCenso) clasificadas en tiempo real frente a las zonas activas
+    - Conteo consolidado de afectación
+    """
+    permission_classes = [permissions.AllowAny]
+
+    def get(self, request):
+        from apps.humanitarian_aid.models import FamiliaCenso
+
+        zonas_activas = list(ZonaEmergenciaActiva.objects.filter(activa=True).order_by('-fecha_creacion'))
+        familias = FamiliaCenso.objects.filter(ubicacion_vivienda__isnull=False)
+
+        familias_payload = []
+        resumen = {
+            'total_censadas': 0,
+            'en_alerta_maxima': 0,
+            'en_alerta_naranja': 0,
+            'fuera_de_riesgo': 0,
+        }
+
+        for fam in familias:
+            pt = fam.ubicacion_vivienda
+            estado_riesgo = 'NORMAL'
+            zona_nombre = None
+            dist_min = None
+
+            for z in zonas_activas:
+                if z.geometria_afectacion.covers(pt):
+                    estado_riesgo = 'ALERTA_MAXIMA'
+                    zona_nombre = z.titulo
+                    dist_min = 0.0
+                    break
+                if z.geometria_aviso_externo.covers(pt):
+                    d = distancia_punto_a_poligono_metros(pt, z.geometria_afectacion)
+                    if estado_riesgo != 'ALERTA_MAXIMA':
+                        estado_riesgo = 'ALERTA_NARANJA'
+                        zona_nombre = z.titulo
+                        dist_min = d if dist_min is None else min(dist_min, d)
+
+            resumen['total_censadas'] += 1
+            if estado_riesgo == 'ALERTA_MAXIMA':
+                resumen['en_alerta_maxima'] += 1
+            elif estado_riesgo == 'ALERTA_NARANJA':
+                resumen['en_alerta_naranja'] += 1
+            else:
+                resumen['fuera_de_riesgo'] += 1
+
+            familias_payload.append({
+                'id': str(fam.id),
+                'codigo_censo': fam.codigo_censo,
+                'jefe_familia_nombre': fam.jefe_familia_nombre,
+                'barrio_sector': fam.barrio_sector,
+                'direccion_referencia': fam.direccion_referencia,
+                'numero_integrantes': fam.numero_integrantes,
+                'ninos_menores_5': fam.ninos_menores_5,
+                'adultos_mayores': fam.adultos_mayores,
+                'personas_discapacidad': fam.personas_discapacidad,
+                'requiere_evacuacion_inmediata': fam.requiere_evacuacion_inmediata,
+                'latitud': pt.y,
+                'longitud': pt.x,
+                'estado_riesgo': estado_riesgo,
+                'zona_emergencia': zona_nombre,
+                'distancia_metros': dist_min,
+            })
+
+        return Response({
+            'resumen_censo': resumen,
+            'zonas_activas': ZonaEmergenciaActivaSerializer(zonas_activas, many=True).data,
+            'familias_censadas': familias_payload,
         }, status=status.HTTP_200_OK)
 

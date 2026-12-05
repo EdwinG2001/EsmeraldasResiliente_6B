@@ -25,6 +25,8 @@ class ReporteIncidenteGeoSerializer(GeoFeatureModelSerializer):
             'estado', 'es_simulacion', 'sincronizado_offline',
             'score_verosimilitud', 'publicado_en_mapa', 'estado_verificacion',
             'lluvia_verificada_mm', 'desfase_horas', 'motivo_verificacion',
+            'nivel_gravedad_original', 'clasificacion_emergencia',
+            'zona_emergencia_vinculada', 'motivo_escalamiento', 'distancia_a_zona_metros',
             'fecha_incidente', 'fecha_recepcion_servidor', 'fotos', 'usuario_nombre',
             'latitud', 'longitud'
         ]
@@ -161,7 +163,14 @@ class CrearReporteSerializer(serializers.ModelSerializer):
             validated_data['publicado_en_mapa'] = True
             validated_data['estado_verificacion'] = 'VERIFICADO_AUTO'
 
-        return super().create(validated_data)
+        reporte = super().create(validated_data)
+        try:
+            from apps.gis_core.services import evaluar_y_aplicar_emergencias_en_incidente
+            evaluar_y_aplicar_emergencias_en_incidente(reporte)
+            reporte.refresh_from_db()
+        except Exception:
+            pass
+        return reporte
 
 class ReporteIncidenteListSerializer(serializers.ModelSerializer):
     fotos = FotoIncidenteSerializer(many=True, read_only=True)
@@ -179,6 +188,8 @@ class ReporteIncidenteListSerializer(serializers.ModelSerializer):
             'estado', 'es_simulacion', 'sincronizado_offline',
             'score_verosimilitud', 'publicado_en_mapa', 'estado_verificacion',
             'lluvia_verificada_mm', 'desfase_horas', 'motivo_verificacion',
+            'nivel_gravedad_original', 'clasificacion_emergencia',
+            'zona_emergencia_vinculada', 'motivo_escalamiento', 'distancia_a_zona_metros',
             'fecha_incidente', 'fecha_recepcion_servidor', 'fecha_actualizacion',
             'fotos', 'usuario_nombre', 'latitud', 'longitud'
         ]

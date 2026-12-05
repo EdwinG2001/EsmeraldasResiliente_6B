@@ -1,4 +1,6 @@
+import glob
 import os
+import sysconfig
 from pathlib import Path
 from datetime import timedelta
 from dotenv import load_dotenv
@@ -8,24 +10,70 @@ import dj_database_url
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(os.path.join(BASE_DIR, '.env'))
 
-# Configuración GeoDjango para Windows (GDAL y GEOS)
-if os.name == 'nt':
-    POSTGRES_BIN = r'C:\Program Files\PostgreSQL\18\bin'
-    if os.path.exists(POSTGRES_BIN):
-        os.environ['PATH'] = POSTGRES_BIN + ';' + os.environ.get('PATH', '')
+def _configure_windows_gis():
+    """Autodetecta librerías nativas GDAL, GEOS y PROJ en Windows."""
+    env_gdal = os.getenv('GDAL_LIBRARY_PATH', '').strip()
+    env_geos = os.getenv('GEOS_LIBRARY_PATH', '').strip()
+    gdal_path = env_gdal if env_gdal and os.path.exists(env_gdal) else None
+    geos_path = env_geos if env_geos and os.path.exists(env_geos) else None
+
+    candidate_dirs = [
+        r'C:\Program Files\PostgreSQL\18\bin',
+        r'C:\Program Files\PostgreSQL\19\bin',
+        r'C:\OSGeo4W\bin',
+        r'C:\OSGeo4W64\bin',
+    ]
+    site_packages = sysconfig.get_paths().get('purelib')
+    if site_packages:
+        for pkg in ('pyogrio.libs', 'rasterio.libs', 'fiona.libs', 'shapely.libs', 'osgeo'):
+            candidate_dirs.append(os.path.join(site_packages, pkg))
+
+    for dll_dir in candidate_dirs:
+        if not os.path.isdir(dll_dir):
+            continue
+        os.environ['PATH'] = dll_dir + ';' + os.environ.get('PATH', '')
         if hasattr(os, 'add_dll_directory'):
             try:
-                os.add_dll_directory(POSTGRES_BIN)
+                os.add_dll_directory(dll_dir)
             except Exception:
                 pass
-        gdal_candidate = os.path.join(POSTGRES_BIN, 'libgdal-35.dll')
-        if os.path.exists(gdal_candidate):
-            GDAL_LIBRARY_PATH = gdal_candidate
-            GEOS_LIBRARY_PATH = os.path.join(POSTGRES_BIN, 'libgeos_c.dll')
-        proj_dir = r'C:\Program Files\PostgreSQL\18\share\contrib\postgis-3.6\proj'
-        if os.path.exists(proj_dir):
-            os.environ['PROJ_LIB'] = proj_dir
-            os.environ['PROJ_DATA'] = proj_dir
+        if not gdal_path:
+            for pattern in ('libgdal-*.dll', 'gdal*.dll'):
+                matches = sorted(glob.glob(os.path.join(dll_dir, pattern)))
+                if matches:
+                    gdal_path = matches[0]
+                    break
+        if not geos_path:
+            for pattern in ('libgeos_c*.dll', 'geos_c*.dll'):
+                matches = sorted(glob.glob(os.path.join(dll_dir, pattern)))
+                if matches:
+                    geos_path = matches[0]
+                    break
+
+    proj_candidates = [
+        r'C:\Program Files\PostgreSQL\18\share\contrib\postgis-3.6\proj',
+        r'C:\Program Files\PostgreSQL\19\share\contrib\postgis-3.6\proj',
+        r'C:\OSGeo4W\share\proj',
+        r'C:\OSGeo4W64\share\proj',
+    ]
+    if site_packages:
+        proj_candidates.append(os.path.join(site_packages, 'pyogrio', 'proj_data'))
+
+    for proj_dir in proj_candidates:
+        if os.path.isdir(proj_dir):
+            os.environ.setdefault('PROJ_LIB', proj_dir)
+            os.environ.setdefault('PROJ_DATA', proj_dir)
+            break
+
+    return gdal_path, geos_path
+
+# Configuración GeoDjango para Windows (GDAL y GEOS)
+if os.name == 'nt':
+    _gdal_lib, _geos_lib = _configure_windows_gis()
+    if _gdal_lib:
+        GDAL_LIBRARY_PATH = _gdal_lib
+    if _geos_lib:
+        GEOS_LIBRARY_PATH = _geos_lib
 
 SECRET_KEY = os.getenv('SECRET_KEY', 'django-insecure-esmeraldas-resiliente-key-2026')
 DEBUG = os.getenv('DEBUG', 'True') == 'True'
@@ -119,7 +167,8 @@ if DATABASE_URL:
         'default': dj_database_url.config(
             default=DATABASE_URL,
             engine='django.contrib.gis.db.backends.postgis',
-            conn_max_age=600,
+            conn_max_age=0,
+            conn_health_checks=True,
             ssl_require=True,
         )
     }

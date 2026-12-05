@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { useLocation } from 'react-router-dom';
 import { 
   Bot, 
   Sparkles, 
@@ -462,6 +463,8 @@ const ContextDataBadges = ({ datos, isLight }) => {
 export const AIFloatingAssistant = () => {
   const { user, isAuthenticated } = useAuth();
   const { isLight } = useTheme();
+  const location = useLocation();
+  const isCompactButton = location.pathname.startsWith('/alertas-coe');
 
   const [isOpen, setIsOpen] = useState(false);
   const [isMaximized, setIsMaximized] = useState(false);
@@ -734,21 +737,36 @@ Estoy entrenado con modelos de **Machine Learning (Scikit-Learn)** y conectado a
     <>
       {/* BOTÓN FLOTANTE TRIGGER FIJO EN ESQUINA INFERIOR DERECHA */}
       <div className="fixed bottom-3 right-3 z-[1200] flex items-center gap-2">
-        <button
-          onClick={() => setIsOpen(!isOpen)}
-          className="group relative flex items-center gap-2.5 px-4 py-2.5 bg-gradient-to-r from-sky-600 via-indigo-600 to-purple-600 hover:from-sky-500 hover:to-purple-500 text-white font-bold rounded-full shadow-2xl shadow-indigo-500/40 border border-white/20 transition-all duration-300 transform hover:scale-105 active:scale-95"
-          title="Abrir Asistente de IA Predictiva COE Cantonal"
-        >
-          <span className="relative flex h-2.5 w-2.5">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-            <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
-          </span>
+        {isCompactButton ? (
+          <button
+            onClick={() => setIsOpen(!isOpen)}
+            className="group relative flex items-center justify-center w-11 h-11 bg-gradient-to-r from-sky-600 via-indigo-600 to-purple-600 hover:from-sky-500 hover:to-purple-500 text-white rounded-full shadow-xl shadow-indigo-500/40 border border-white/25 transition-all duration-300 transform hover:scale-105 active:scale-95"
+            title="Abrir Asistente de IA Predictiva COE Cantonal"
+            aria-label="Abrir Asistente de IA Predictiva COE"
+          >
+            <span className="absolute -top-0.5 -right-0.5 flex h-2.5 w-2.5">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500 border border-slate-900"></span>
+            </span>
+            <BrainCircuit className="w-5 h-5 text-sky-100 group-hover:rotate-12 transition-transform duration-300" />
+          </button>
+        ) : (
+          <button
+            onClick={() => setIsOpen(!isOpen)}
+            className="group relative flex items-center gap-2.5 px-4 py-2.5 bg-gradient-to-r from-sky-600 via-indigo-600 to-purple-600 hover:from-sky-500 hover:to-purple-500 text-white font-bold rounded-full shadow-2xl shadow-indigo-500/40 border border-white/20 transition-all duration-300 transform hover:scale-105 active:scale-95"
+            title="Abrir Asistente de IA Predictiva COE Cantonal"
+          >
+            <span className="relative flex h-2.5 w-2.5">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
+            </span>
 
-          <BrainCircuit className="w-4 h-4 text-sky-200 group-hover:rotate-12 transition-transform duration-300" />
-          <span className="text-xs tracking-wide font-black uppercase text-white">
-            IA PREDICTIVA COE
-          </span>
-        </button>
+            <BrainCircuit className="w-4 h-4 text-sky-200 group-hover:rotate-12 transition-transform duration-300" />
+            <span className="text-xs tracking-wide font-black uppercase text-white">
+              IA PREDICTIVA COE
+            </span>
+          </button>
+        )}
       </div>
 
       {/* VENTANA MODAL / PANEL DE CONSULTAS DE IA */}

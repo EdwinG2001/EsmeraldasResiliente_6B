@@ -70,6 +70,28 @@ class ReporteIncidente(models.Model):
     desfase_horas = models.FloatField(default=0.0)
     motivo_verificacion = models.TextField(null=True, blank=True)
 
+    # Clasificación y Escalamiento Dinámico por Perímetros de Emergencia (COE)
+    nivel_gravedad_original = models.CharField(max_length=20, null=True, blank=True)
+    clasificacion_emergencia = models.CharField(
+        max_length=25,
+        choices=[
+            ('NORMAL', 'Normal'),
+            ('ALERTA_AMARILLA', 'Alerta Amarilla'),
+            ('ALERTA_NARANJA', 'Alerta Naranja'),
+            ('ALERTA_MAXIMA', 'Alerta Máxima'),
+        ],
+        default='NORMAL'
+    )
+    zona_emergencia_vinculada = models.ForeignKey(
+        'gis_core.ZonaEmergenciaActiva',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='incidentes_escalados'
+    )
+    motivo_escalamiento = models.TextField(null=True, blank=True)
+    distancia_a_zona_metros = models.FloatField(null=True, blank=True)
+
     fecha_incidente = models.DateTimeField()
     fecha_recepcion_servidor = models.DateTimeField(auto_now_add=True)
     fecha_actualizacion = models.DateTimeField(auto_now=True)

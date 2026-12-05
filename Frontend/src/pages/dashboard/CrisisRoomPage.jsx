@@ -7,6 +7,7 @@ import {
   Marker,
   Popup,
   Circle,
+  CircleMarker,
   useMap,
   useMapEvents
 } from 'react-leaflet';
@@ -613,6 +614,8 @@ export const CrisisRoomPage = () => {
 
   // Estado de incidentes comunitarios en vivo (Aiven PostgreSQL)
   const [incidentesData, setIncidentesData] = useState(null);
+  const [zonasEmergencia, setZonasEmergencia] = useState([]);
+  const [familiasCensadas, setFamiliasCensadas] = useState([]);
   const [selectedIncidentId, setSelectedIncidentId] = useState(null);
   const incidentMarkerRefs = useRef({});
   const openedFocusIncidentRef = useRef(null);
@@ -625,6 +628,8 @@ export const CrisisRoomPage = () => {
   // Capas territoriales conmutables
   const [layers, setLayers] = useState({
     zonasRiesgo: true,
+    emergencias: true,
+    censo: true,
     albergues: true,
     hospitales: true,
     bomberos: true,
@@ -1038,12 +1043,13 @@ export const CrisisRoomPage = () => {
   // Carga inicial de capas territoriales, incidentes y clima
   const loadInitialData = async () => {
     try {
-      const [zr, rh, inf, alb, rep] = await Promise.allSettled([
+      const [zr, rh, inf, alb, rep, pts] = await Promise.allSettled([
         gisApi.getZonasRiesgo(),
         gisApi.getRedHidricaVial(),
         gisApi.getInfraestructuras(),
         evacuationApi.getAlbergues(),
         reportsApi.getReportes(),
+        gisApi.getPuntosAfectados(),
       ]);
 
       if (zr.status === 'fulfilled') setZonasRiesgo(zr.value);
@@ -1051,6 +1057,10 @@ export const CrisisRoomPage = () => {
       if (inf.status === 'fulfilled') setInfraestructuras(inf.value);
       if (alb.status === 'fulfilled') setAlbergues(alb.value);
       if (rep.status === 'fulfilled') setIncidentesData(rep.value);
+      if (pts.status === 'fulfilled' && pts.value) {
+        setZonasEmergencia(pts.value.zonas_activas || []);
+        setFamiliasCensadas(pts.value.familias_censadas || []);
+      }
 
       // Cargar clima de Esmeraldas inicial
       await fetchWeatherForCanton(CANTONES[0]);
@@ -1062,17 +1072,30 @@ export const CrisisRoomPage = () => {
   useEffect(() => {
     loadInitialData();
 
-    // Sondeo periódico cada 15 segundos para capturar nuevos incidentes reportados en vivo
-    const timer = setInterval(async () => {
+    const refreshLiveLayers = async () => {
       try {
-        const freshRep = await reportsApi.getReportes();
-        if (freshRep) setIncidentesData(freshRep);
+        const [freshRep, freshPts] = await Promise.allSettled([
+          reportsApi.getReportes(),
+          gisApi.getPuntosAfectados(),
+        ]);
+        if (freshRep.status === 'fulfilled' && freshRep.value) setIncidentesData(freshRep.value);
+        if (freshPts.status === 'fulfilled' && freshPts.value) {
+          setZonasEmergencia(freshPts.value.zonas_activas || []);
+          setFamiliasCensadas(freshPts.value.familias_censadas || []);
+        }
       } catch (e) {
         // Ignorar errores transitorios de red en sondeo
       }
-    }, 15000);
+    };
 
-    return () => clearInterval(timer);
+    // Sondeo periódico cada 15 segundos para capturar nuevos incidentes y perímetros en vivo
+    const timer = setInterval(refreshLiveLayers, 15000);
+    window.addEventListener('coe:alerts-updated', refreshLiveLayers);
+
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('coe:alerts-updated', refreshLiveLayers);
+    };
   }, [fetchWeatherForCanton]);
 
   // Detector automático de cantón al mover o hacer zoom en el mapa
@@ -1280,6 +1303,38 @@ export const CrisisRoomPage = () => {
                   <span className="font-bold text-[11px] text-slate-800 dark:text-slate-200 whitespace-nowrap">Hospitales</span>
                 </label>
 
+                {/* Checkbox Viviendas Censadas */}
+                <label
+                  className={`flex items-center gap-1.5 px-2 py-1 rounded-lg cursor-pointer transition select-none ${layers.censo ? 'bg-sky-50 dark:bg-sky-500/15 border border-sky-300 dark:border-sky-500/30' : 'opacity-60 hover:opacity-100'
+                    }`}
+                  title="Mostrar u ocultar viviendas y familias censadas"
+                >
+                  <input
+                    type="checkbox"
+                    checked={layers.censo}
+                    onChange={(e) => setLayers((prev) => ({ ...prev, censo: e.target.checked }))}
+                    className="w-3.5 h-3.5 rounded text-sky-600 focus:ring-sky-500 border-slate-300 dark:border-crisis-600 cursor-pointer"
+                  />
+                  <span className="w-2.5 h-2.5 rounded-full bg-sky-500 shrink-0 shadow-sm"></span>
+                  <span className="font-bold text-[11px] text-slate-800 dark:text-slate-200 whitespace-nowrap">Censados</span>
+                </label>
+
+                {/* Checkbox Perímetros Emergencia */}
+                <label
+                  className={`flex items-center gap-1.5 px-2 py-1 rounded-lg cursor-pointer transition select-none ${layers.emergencias ? 'bg-rose-50 dark:bg-rose-500/15 border border-rose-300 dark:border-rose-500/30' : 'opacity-60 hover:opacity-100'
+                    }`}
+                  title="Mostrar u ocultar perímetros activos de emergencia y rango 3-5 km"
+                >
+                  <input
+                    type="checkbox"
+                    checked={layers.emergencias}
+                    onChange={(e) => setLayers((prev) => ({ ...prev, emergencias: e.target.checked }))}
+                    className="w-3.5 h-3.5 rounded text-rose-600 focus:ring-rose-500 border-slate-300 dark:border-crisis-600 cursor-pointer"
+                  />
+                  <span className="w-2.5 h-2.5 rounded-full bg-rose-600 shrink-0 shadow-sm"></span>
+                  <span className="font-bold text-[11px] text-slate-800 dark:text-slate-200 whitespace-nowrap">Perímetros</span>
+                </label>
+
                 {/* Checkbox Cuerpos de Bomberos */}
                 <label
                   className={`flex items-center gap-1.5 px-2 py-1 rounded-lg cursor-pointer transition select-none ${layers.bomberos ? 'bg-amber-50 dark:bg-amber-500/15 border border-amber-300 dark:border-amber-500/30' : 'opacity-60 hover:opacity-100'
@@ -1345,6 +1400,14 @@ export const CrisisRoomPage = () => {
               {/* Acciones de Creación (Exclusivo Administrador) */}
               {isAdmin && (
                 <div className="flex items-center gap-1.5 pl-2 border-l border-slate-300 dark:border-crisis-700">
+                  <button
+                    onClick={() => navigate('/alertas-coe')}
+                    className="px-2.5 py-1 bg-rose-600 hover:bg-rose-500 text-white font-bold text-[11px] rounded-lg shadow flex items-center gap-1 transition active:scale-95"
+                    title="Dibujar círculo o cuadrado de emergencia sobre el mapa"
+                  >
+                    <Radio className="w-3.5 h-3.5" />
+                    <span>Dibujar Alerta</span>
+                  </button>
                   <button
                     onClick={() => {
                       const centerLat = mapCenterCoords ? mapCenterCoords[0] : (activeCanton?.lat || ESMERALDAS_CENTER[0]);
@@ -1428,15 +1491,27 @@ export const CrisisRoomPage = () => {
               </span>
             </div>
 
-            {/* Botón Expandir Controles */}
-            <button
-              onClick={() => setTopControlsExpanded(true)}
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs transition shadow-sm active:scale-95"
-              title="Expandir controles superiores del radar y mapa"
-            >
-              <span>Expandir Controles</span>
-              <ChevronDown className="w-3.5 h-3.5" />
-            </button>
+            {/* Botón Dibujar Zona / Expandir Controles */}
+            <div className="flex items-center gap-2">
+              {canManageMapPoints && (
+                <button
+                  onClick={() => navigate('/alertas-coe')}
+                  className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-red-600 hover:bg-red-500 text-white font-bold text-xs transition shadow-sm active:scale-95"
+                  title="Abrir Emisor de Alertas para dibujar círculos o cuadrados sobre barrios afectados"
+                >
+                  <Radio className="w-3.5 h-3.5 animate-pulse" />
+                  <span>Dibujar Zona / Alerta</span>
+                </button>
+              )}
+              <button
+                onClick={() => setTopControlsExpanded(true)}
+                className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs transition shadow-sm active:scale-95"
+                title="Expandir controles superiores del radar y mapa"
+              >
+                <span>Expandir Controles</span>
+                <ChevronDown className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
         )}
 
@@ -1538,25 +1613,117 @@ export const CrisisRoomPage = () => {
               );
             })}
 
-            {/* 3. CAPAS GIS DE RIESGO DE AIVEN POSTGIS */}
-            {layers.zonasRiesgo && isValidGeoJson(zonasRiesgo) && (
-              <GeoJSON
-                key={`zr-${zonasRiesgo.features?.length || 0}`}
-                data={zonasRiesgo}
-                style={getRiskStyle}
-                onEachFeature={(feature, layer) => {
-                  const p = feature.properties || {};
-                  layer.bindPopup(`
-                    <div class="text-xs">
-                      <p class="font-bold text-red-400 text-sm">${p.nombre || 'Zona de Riesgo'}</p>
-                      <p class="mt-1"><strong>Nivel:</strong> ${p.nivel_riesgo || 'ALTO'}</p>
-                      <p><strong>Evento:</strong> ${p.tipo_evento || 'INUNDACION'}</p>
-                      <p class="mt-1 text-slate-300">${p.descripcion || ''}</p>
+            {/* 3B. PERÍMETROS DE EMERGENCIA ACTIVOS (NÚCLEO + RANGO EXTERNO EN METROS) */}
+            {layers.emergencias && zonasEmergencia.map((z) => (
+              <React.Fragment key={`emg-zone-${z.id}`}>
+                {z.geometria_aviso_externo_geojson && (
+                  <GeoJSON
+                    key={`emg-ext-${z.id}-${z.radio_aviso_externo_km}-${z.fecha_actualizacion}`}
+                    data={{ type: 'Feature', geometry: z.geometria_aviso_externo_geojson, properties: z }}
+                    style={{
+                      color: '#f97316',
+                      weight: 2.5,
+                      dashArray: '8, 6',
+                      fillColor: '#fb923c',
+                      fillOpacity: 0.12,
+                    }}
+                  >
+                    <Popup autoPan={false}>
+                      <div className="text-xs space-y-1 min-w-[200px]">
+                        <p className="font-black text-orange-600">
+                          ⚠️ Rango de Aviso Externo ({z.radio_aviso_externo_metros || Math.round((z.radio_aviso_externo_km || 0.15) * 1000)} m)
+                        </p>
+                        <p className="font-bold text-slate-900">{z.titulo}</p>
+                        <p className="text-slate-600">Familias en rango: <strong>{z.familias_rango_externo}</strong> ({z.personas_rango_externo} pers.)</p>
+                      </div>
+                    </Popup>
+                  </GeoJSON>
+                )}
+                {z.geometria_afectacion_geojson && (
+                  <GeoJSON
+                    key={`emg-nuc-${z.id}-${z.radio_afectacion_metros}-${z.ancho_metros}-${z.fecha_actualizacion}`}
+                    data={{ type: 'Feature', geometry: z.geometria_afectacion_geojson, properties: z }}
+                    style={{
+                      color: '#dc2626',
+                      weight: 3,
+                      fillColor: '#ef4444',
+                      fillOpacity: 0.35,
+                    }}
+                  >
+                    <Popup autoPan={false}>
+                      <div className="text-xs space-y-1.5 min-w-[220px]">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-black text-red-600 uppercase">🚨 {z.nivel_alerta} • {z.tipo_geometria}</span>
+                        </div>
+                        <p className="font-extrabold text-slate-900 text-sm">{z.titulo}</p>
+                        <p className="text-slate-700">{z.mensaje_alerta}</p>
+                        <p className="text-[11px] font-bold text-red-800 bg-red-50 p-1.5 rounded border border-red-200">
+                          Núcleo: {z.personas_zona_directa} personas ({z.familias_zona_directa} fam.) • Alarmas Máxima: {z.incidentes_alerta_maxima}
+                        </p>
+                        {canManageMapPoints && (
+                          <button
+                            type="button"
+                            onClick={() => navigate(`/alertas-coe?edit=${z.id}`)}
+                            className="w-full py-1.5 bg-sky-600 hover:bg-sky-500 text-white rounded-lg font-bold text-xs"
+                          >
+                            ✏️ Editar Tamaño / Perímetro
+                          </button>
+                        )}
+                      </div>
+                    </Popup>
+                  </GeoJSON>
+                )}
+              </React.Fragment>
+            ))}
+
+            {/* 3C. VIVIENDAS Y PERSONAS CENSADAS SOBRE EL MAPA */}
+            {layers.censo && familiasCensadas.map((fam) => {
+              const color =
+                fam.estado_riesgo === 'ALERTA_MAXIMA'
+                  ? '#dc2626'
+                  : fam.estado_riesgo === 'ALERTA_NARANJA'
+                  ? '#f97316'
+                  : '#0ea5e9';
+              return (
+                <CircleMarker
+                  key={`censo-pt-${fam.id}`}
+                  center={[fam.latitud, fam.longitud]}
+                  radius={fam.estado_riesgo === 'NORMAL' ? 5 : 8}
+                  pathOptions={{
+                    color: '#ffffff',
+                    weight: 2,
+                    fillColor: color,
+                    fillOpacity: 0.95,
+                  }}
+                >
+                  <Popup autoPan={false}>
+                    <div className="text-xs space-y-1 min-w-[190px]">
+                      <div className="flex items-center justify-between gap-2">
+                        <strong className="text-slate-900">{fam.jefe_familia_nombre}</strong>
+                        <span className={`px-1.5 py-0.5 rounded text-[9px] font-black text-white ${
+                          fam.estado_riesgo === 'ALERTA_MAXIMA'
+                            ? 'bg-red-600'
+                            : fam.estado_riesgo === 'ALERTA_NARANJA'
+                            ? 'bg-orange-500'
+                            : 'bg-sky-600'
+                        }`}>
+                          {fam.estado_riesgo}
+                        </span>
+                      </div>
+                      <p className="text-slate-600">{fam.barrio_sector || 'Esmeraldas'}</p>
+                      <p className="text-slate-700 font-semibold">
+                        {fam.numero_integrantes} integrantes • {fam.ninos_menores_5} niños &lt;5 • {fam.adultos_mayores} adultos M.
+                      </p>
+                      {fam.zona_emergencia && (
+                        <p className="text-[10px] font-bold text-red-700">
+                          Zona: {fam.zona_emergencia} {fam.distancia_metros > 0 ? `(+${(fam.distancia_metros / 1000).toFixed(2)} km)` : '(Dentro del núcleo)'}
+                        </p>
+                      )}
                     </div>
-                  `);
-                }}
-              />
-            )}
+                  </Popup>
+                </CircleMarker>
+              );
+            })}
 
             {/* 4. RED HÍDRICA (RÍO TEAONE Y ESMERALDAS) */}
             {layers.redHidrica && isValidGeoJson(redHidrica) && (
@@ -1902,6 +2069,22 @@ export const CrisisRoomPage = () => {
                             )}
                           </div>
                         </div>
+
+                        {/* Clasificación Automática por Perímetro COE */}
+                        {p.clasificacion_emergencia && p.clasificacion_emergencia !== 'NORMAL' && (
+                          <div className={`p-2 rounded-lg border text-[11px] font-bold ${
+                            p.clasificacion_emergencia === 'ALERTA_MAXIMA'
+                              ? 'bg-red-50 border-red-300 text-red-900 dark:bg-red-950/40 dark:border-red-700 dark:text-red-200'
+                              : 'bg-orange-50 border-orange-300 text-orange-900 dark:bg-orange-950/40 dark:border-orange-700 dark:text-orange-200'
+                          }`}>
+                            <div className="uppercase font-black">
+                              {p.clasificacion_emergencia === 'ALERTA_MAXIMA' ? '🔴 ALERTA MÁXIMA (COE)' : '🟠 ALERTA NARANJA (Rango)'}
+                            </div>
+                            {p.motivo_escalamiento && (
+                              <p className="text-[10px] font-medium mt-0.5">{p.motivo_escalamiento}</p>
+                            )}
+                          </div>
+                        )}
 
                         {/* Descripción */}
                         {p.descripcion && (

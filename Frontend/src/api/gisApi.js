@@ -36,4 +36,38 @@ export const gisApi = {
     const res = await apiClient.delete(`/gis/infraestructuras/${id}/`);
     return res.data;
   },
+
+  // Módulo Real de Zonas de Emergencia Editables y Alertamiento Perimetral
+  previsualizarEmergencia: async (payload) => {
+    const res = await apiClient.post('/gis/emergencias/previsualizar/', payload);
+    return res.data;
+  },
+  getZonasEmergencia: async (params = {}) => {
+    const res = await apiClient.get('/gis/emergencias/', { params });
+    return res.data?.results || res.data || [];
+  },
+  crearZonaEmergencia: async (payload) => {
+    const res = await apiClient.post('/gis/emergencias/', payload);
+    return res.data;
+  },
+  actualizarZonaEmergencia: async (id, payload) => {
+    const res = await apiClient.patch(`/gis/emergencias/${id}/`, payload);
+    return res.data;
+  },
+  eliminarZonaEmergencia: async (id) => {
+    const res = await apiClient.delete(`/gis/emergencias/${id}/`);
+    return res.data;
+  },
+  getMisAlertas: async (params = {}) => {
+    const res = await apiClient.get('/gis/emergencias/mis-alertas/', { params });
+    return res.data;
+  },
+  responderNotificacion: async (id, payload) => {
+    const res = await apiClient.post(`/gis/emergencias/notificaciones/${id}/responder/`, payload);
+    return res.data;
+  },
+  getPuntosAfectados: async () => {
+    const res = await apiClient.get('/gis/puntos-afectados/');
+    return res.data;
+  },
 };

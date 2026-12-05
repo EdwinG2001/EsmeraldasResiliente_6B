@@ -93,13 +93,18 @@ export const IncidentCommandPage = () => {
     }));
   };
 
-  // Modal Alerta Sectorial
+  // Modal Alerta Sectorial (conectado al motor real PostGIS de zonas de emergencia)
   const [showAlertModal, setShowAlertModal] = useState(false);
   const [sectorAlert, setSectorAlert] = useState({
     sector: '50 Casas / Ribera del Río Teaone',
     nivel: 'ROJA',
-    tipo: 'DESBORDE_INMINENTE',
-    mensaje: 'Alerta máxima de evacuación inmediata. Se prevé pico de crecida fluvial en las próximas 2 horas.',
+    tipo: 'INUNDACION',
+    centro_lat: 0.9285,
+    centro_lon: -79.6675,
+    radio_afectacion_metros: 300,
+    radio_aviso_externo_metros: 450,
+    alcance_global: true,
+    mensaje: 'Alerta máxima de evacuación inmediata. Inundación activa en el sector; se prevé pico de crecida fluvial.',
     instrucciones: 'Dirigirse a pie hacia el Coliseo Nubia Villacís Díaz o Unidad Educativa Luis Vargas Torres.'
   });
   const [alertSuccess, setAlertSuccess] = useState(false);
@@ -200,21 +205,32 @@ export const IncidentCommandPage = () => {
   const handleEmitSectorAlert = async (e) => {
     e.preventDefault();
     try {
-      await gisApi.emitirAlertaSectorial({
+      await gisApi.crearZonaEmergencia({
+        titulo: `Emergencia en ${sectorAlert.sector}`,
         sector: sectorAlert.sector,
-        nivel: sectorAlert.nivel,
-        tipo: sectorAlert.tipo,
-        mensaje: sectorAlert.mensaje,
-        instrucciones: sectorAlert.instrucciones,
-        activar: true
+        nivel_alerta: sectorAlert.nivel,
+        tipo_evento: sectorAlert.tipo,
+        mensaje_alerta: sectorAlert.mensaje,
+        instrucciones_evacuacion: sectorAlert.instrucciones,
+        tipo_geometria: 'CIRCULO',
+        centro_lat: Number(sectorAlert.centro_lat || 0.9285),
+        centro_lon: Number(sectorAlert.centro_lon || -79.6675),
+        radio_afectacion_metros: Number(sectorAlert.radio_afectacion_metros || 300),
+        radio_aviso_externo_metros: Math.max(
+          Number(sectorAlert.radio_afectacion_metros || 300) + 150,
+          Number(sectorAlert.radio_aviso_externo_metros || 450)
+        ),
+        alcance_global: Boolean(sectorAlert.alcance_global),
       });
+      window.dispatchEvent(new Event('coe:alerts-updated'));
+      await loadData();
       setAlertSuccess(true);
       setTimeout(() => {
         setAlertSuccess(false);
         setShowAlertModal(false);
-      }, 2500);
+      }, 2200);
     } catch (err) {
-      alert('Error emitiendo alerta sectorial: ' + (err.response?.data?.detail || err.message));
+      alert('Error emitiendo alerta territorial: ' + (err.response?.data?.detail || err.message));
     }
   };
 
@@ -508,6 +524,18 @@ export const IncidentCommandPage = () => {
         <div className="flex flex-wrap items-center gap-2">
           {getEstadoBadge(inc.estado)}
           {getGravedadBadge(inc.nivel_gravedad)}
+          {inc.clasificacion_emergencia && inc.clasificacion_emergencia !== 'NORMAL' && (
+            <span
+              className={`px-2.5 py-1 rounded-md text-[10px] font-black uppercase border shadow-sm ${
+                inc.clasificacion_emergencia === 'ALERTA_MAXIMA'
+                  ? 'bg-red-600 text-white border-red-700 animate-pulse'
+                  : 'bg-orange-500 text-white border-orange-600'
+              }`}
+              title={inc.motivo_escalamiento || 'Clasificada por perímetro COE'}
+            >
+              {inc.clasificacion_emergencia === 'ALERTA_MAXIMA' ? '🔴 ALERTA MÁXIMA (Perímetro)' : '🟠 ALERTA NARANJA (Rango)'}
+            </span>
+          )}
           {getVerificacionBadge(inc)}
 
           {inc.es_simulacion ? (
@@ -544,6 +572,21 @@ export const IncidentCommandPage = () => {
           {inc.estimacion_danos_vivienda && (
             <div className="text-xs text-slate-800 dark:text-slate-300 font-semibold bg-slate-100 dark:bg-slate-800/80 p-2 rounded-lg border border-slate-200 dark:border-slate-700">
               <strong>Daños reportados:</strong> {inc.estimacion_danos_vivienda}
+            </div>
+          )}
+
+          {inc.motivo_escalamiento && (
+            <div className={`text-xs font-bold p-2.5 rounded-xl border ${
+              inc.clasificacion_emergencia === 'ALERTA_MAXIMA'
+                ? 'bg-red-50 border-red-300 text-red-900 dark:bg-red-950/35 dark:border-red-700/60 dark:text-red-200'
+                : 'bg-orange-50 border-orange-300 text-orange-900 dark:bg-orange-950/35 dark:border-orange-700/60 dark:text-orange-200'
+            }`}>
+              <span>{inc.motivo_escalamiento}</span>
+              {inc.nivel_gravedad_original && inc.nivel_gravedad_original !== inc.nivel_gravedad && (
+                <span className="ml-2 px-1.5 py-0.5 rounded bg-black/10 dark:bg-white/10 text-[10px] font-mono">
+                  Gravedad escalada: {inc.nivel_gravedad_original} → {inc.nivel_gravedad}
+                </span>
+              )}
             </div>
           )}
 
@@ -842,6 +885,20 @@ export const IncidentCommandPage = () => {
 
         {/* Acciones de Cabecera */}
         <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 w-full md:w-auto">
+          <button
+            onClick={() => navigate('/alertas-coe')}
+            disabled={!canOperate}
+            className={`flex-1 sm:flex-initial justify-center px-4 py-2 font-bold text-xs rounded-xl shadow-md flex items-center gap-2 transition ${
+              canOperate
+                ? 'bg-sky-600 hover:bg-sky-500 text-white active:scale-95 cursor-pointer'
+                : 'bg-slate-200 dark:bg-crisis-700 text-slate-400 dark:text-slate-500 cursor-not-allowed border border-slate-300 dark:border-crisis-600 opacity-70'
+            }`}
+            title="Abrir el mapa interactivo para dibujar círculo/cuadrado y editar rango 3-5 km"
+          >
+            <MapPin className="w-4 h-4 shrink-0" />
+            <span>Dibujar Zona en Mapa</span>
+          </button>
+
           <button
             onClick={() => setShowAlertModal(true)}
             disabled={!canManage}
@@ -1259,11 +1316,61 @@ export const IncidentCommandPage = () => {
                       onChange={(e) => setSectorAlert({ ...sectorAlert, tipo: e.target.value })}
                       className="w-full mt-1 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-slate-900 dark:text-white text-xs"
                     >
+                      <option value="INUNDACION">Inundación / Aniegos</option>
                       <option value="DESBORDE_INMINENTE">Desborde Fluvial Río Teaone</option>
                       <option value="DESLIZAMIENTO_MASIVO">Deslizamiento de Talud</option>
                       <option value="LLUVIA_TORRENCIAL">Precipitación Crítica &gt;100mm</option>
                     </select>
                   </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3 bg-slate-50 dark:bg-slate-800/70 p-2.5 rounded-xl border border-slate-200 dark:border-slate-700">
+                  <div>
+                    <label className="text-slate-800 dark:text-slate-300 font-semibold">Radio Núcleo (m)</label>
+                    <input
+                      type="number"
+                      min="100"
+                      max="5000"
+                      step="50"
+                      value={sectorAlert.radio_afectacion_metros}
+                      onChange={(e) => {
+                        const val = Number(e.target.value);
+                        setSectorAlert((prev) => ({
+                          ...prev,
+                          radio_afectacion_metros: val,
+                          radio_aviso_externo_metros: Math.max(val + 150, prev.radio_aviso_externo_metros || val + 150),
+                        }));
+                      }}
+                      className="w-full mt-1 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-1.5 text-slate-900 dark:text-white text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-slate-800 dark:text-slate-300 font-semibold">Rango Externo (m, mín +150m)</label>
+                    <input
+                      type="number"
+                      min={Number(sectorAlert.radio_afectacion_metros || 300) + 150}
+                      max="15000"
+                      step="50"
+                      value={sectorAlert.radio_aviso_externo_metros}
+                      onChange={(e) => {
+                        const minVal = Number(sectorAlert.radio_afectacion_metros || 300) + 150;
+                        setSectorAlert((prev) => ({
+                          ...prev,
+                          radio_aviso_externo_metros: Math.max(minVal, Number(e.target.value)),
+                        }));
+                      }}
+                      className="w-full mt-1 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-1.5 text-slate-900 dark:text-white text-xs"
+                    />
+                  </div>
+                  <label className="col-span-2 flex items-center gap-2 text-[11px] font-bold text-red-700 dark:text-red-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={sectorAlert.alcance_global}
+                      onChange={(e) => setSectorAlert({ ...sectorAlert, alcance_global: e.target.checked })}
+                      className="rounded text-red-600"
+                    />
+                    <span>📢 Enviar aviso general a todos los usuarios de Esmeraldas</span>
+                  </label>
                 </div>
 
                 <div>

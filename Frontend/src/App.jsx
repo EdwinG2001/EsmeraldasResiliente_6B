@@ -10,6 +10,7 @@ import { CitizenReportPage } from './pages/reports/CitizenReportPage';
 import { SheltersPage } from './pages/evacuation/SheltersPage';
 import { HumanitarianPage } from './pages/humanitarian/HumanitarianPage';
 import { IncidentCommandPage } from './pages/incidents/IncidentCommandPage';
+import { EmergencyAlertEmitterPage } from './pages/alerts/EmergencyAlertEmitterPage';
 import { LoginPage } from './pages/auth/LoginPage';
 
 // Control de acceso exclusivo para Personal Oficial COE (Redirige a /login si es visitante)
@@ -46,6 +47,14 @@ export function App() {
               <Route element={<MainLayout />}>
                 <Route path="sala-crisis" element={<CrisisRoomPage />} />
                 <Route path="crisis" element={<CrisisRoomPage />} />
+                <Route
+                  path="alertas-coe"
+                  element={
+                    <ProtectedCoeRoute>
+                      <EmergencyAlertEmitterPage />
+                    </ProtectedCoeRoute>
+                  }
+                />
                 <Route 
                   path="incidentes" 
                   element={

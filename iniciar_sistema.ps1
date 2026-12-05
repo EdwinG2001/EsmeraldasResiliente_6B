@@ -8,8 +8,10 @@ Write-Host "                (SERVIDOR UNIFICADO EN PUERTOS 8080 Y 8000)         
 Write-Host "===============================================================================" -ForegroundColor Cyan
 Write-Host ""
 
-$env:PATH = "C:\Program Files\nodejs;C:\Users\LAB2_PC19\AppData\Local\Programs\Python\Python312;" + $env:PATH
+$env:PATH = "C:\Program Files\nodejs;" + $env:PATH
 $rootDir = $PSScriptRoot
+$venvPython = Join-Path $rootDir ".venv\Scripts\python.exe"
+$pythonExe = if (Test-Path $venvPython) { $venvPython } else { "python" }
 
 Write-Host "[1/2] Compilando Frontend React con Vite..." -ForegroundColor Magenta
 Set-Location -Path "$rootDir\Frontend"
@@ -25,4 +27,4 @@ Write-Host ""
 Start-Process "http://localhost:8080/"
 
 Set-Location -Path "$rootDir\Backend"
-& "C:\Users\LAB2_PC19\AppData\Local\Programs\Python\Python312\python.exe" server_dual_port.py
+& $pythonExe server_dual_port.py

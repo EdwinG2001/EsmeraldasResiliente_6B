@@ -9,9 +9,11 @@ echo                    (SERVIDOR UNIFICADO EN PUERTOS 8080 Y 8000)
 echo ===============================================================================
 echo.
 
-:: Detectar ruta de Python
+:: Detectar ruta de Python (priorizando .venv del proyecto)
 set "PYTHON_EXE=python"
-if exist "%LOCALAPPDATA%\Programs\Python\Python312\python.exe" (
+if exist "%~dp0.venv\Scripts\python.exe" (
+    set "PYTHON_EXE=%~dp0.venv\Scripts\python.exe"
+) else if exist "%LOCALAPPDATA%\Programs\Python\Python312\python.exe" (
     set "PYTHON_EXE=%LOCALAPPDATA%\Programs\Python\Python312\python.exe"
 )
 

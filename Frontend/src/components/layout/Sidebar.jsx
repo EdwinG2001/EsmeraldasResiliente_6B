@@ -1,8 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { NavLink, useLocation, useSearchParams, useNavigate } from 'react-router-dom';
 import { 
   Activity, 
-  MapPin, 
   AlertTriangle, 
   Home, 
   HeartHandshake, 
@@ -19,7 +18,8 @@ import {
   Megaphone,
   ChevronDown,
   ChevronRight,
-  X
+  X,
+  Radio
 } from 'lucide-react';
 import { EmergencyContactsModal } from '../common/EmergencyContactsModal';
 import { useAuth } from '../../context/AuthContext';
@@ -42,6 +42,13 @@ export const Sidebar = ({ isOpen = false, onClose = () => {}, isDesktopOpen = tr
       icon: Activity,
       badge: 'En Vivo',
       isPublic: true,
+    },
+    {
+      to: '/alertas-coe',
+      label: 'Emisor de Alertas',
+      icon: Radio,
+      badge: 'Perímetro',
+      isPublic: false,
     },
     {
       to: '/incidentes',
@@ -206,6 +213,11 @@ export const Sidebar = ({ isOpen = false, onClose = () => {}, isDesktopOpen = tr
                       <span className="relative flex h-2.5 w-2.5 items-center justify-center mr-1" title="Sistema Activo en Tiempo Real">
                         <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-80"></span>
                         <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500 shadow-sm shadow-emerald-400"></span>
+                      </span>
+                    )}
+                    {item.badge === 'Perímetro' && (
+                      <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-red-100 text-red-700 border border-red-300 dark:bg-red-500/20 dark:text-red-300 dark:border-red-500/40">
+                        Mapa
                       </span>
                     )}
                   </NavLink>
