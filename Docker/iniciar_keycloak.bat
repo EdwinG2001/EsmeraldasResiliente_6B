@@ -32,7 +32,7 @@ if %ERRORLEVEL% EQU 0 (
     echo ==============================================================================
     echo  URL Consola de Administración : http://localhost:8080
     echo  Usuario Administrador        : admin
-    echo  Contraseña                   : Esmeraldas2026*
+    echo  Contraseña                   : (configurada en Docker\.env - KEYCLOAK_ADMIN_PASSWORD)
     echo  Base de Datos Remota         : Aiven PostgreSQL (Persistencia en la Nube)
     echo ==============================================================================
     echo.

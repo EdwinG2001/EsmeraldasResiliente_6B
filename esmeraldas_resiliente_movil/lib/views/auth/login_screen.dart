@@ -439,8 +439,8 @@ class _LoginScreenState extends State<LoginScreen> {
                             onTap: () {
                               setState(() {
                                 _selectedRole = 'ANALISTA/CENSADOR';
-                                _identifierController.text = 'jomira';
-                                _passwordController.text = 'Jomira123';
+                                _identifierController.clear();
+                                _passwordController.clear();
                               });
                             },
                             child: AnimatedContainer(

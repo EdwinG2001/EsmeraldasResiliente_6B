@@ -36,7 +36,7 @@ docker compose logs -f
 
 * **URL Web:** [http://localhost:8080](http://localhost:8080)
 * **Usuario Maestro:** `admin`
-* **Contraseña:** `Esmeraldas2026*`
+* **Contraseña:** configurada en Docker/.env (KEYCLOAK_ADMIN_PASSWORD)
 
 ---
 
@@ -90,19 +90,19 @@ En **Users** -> **Add user**:
   * *Username:* `antonella`
   * *Email:* `Antonella123@gmail.com`
   * *First Name:* `Antonella` | *Last Name:* `Garcia Mendoza`
-  * Pestaña *Credentials*: Password `123antonella` -> Desactivar *Temporary*.
+  * Pestaña *Credentials*: Password `<definir contraseña segura>` -> Desactivar *Temporary*.
   * Pestaña *Role mapping*: Asignar rol `GESTOR`.
 * **Axel Rosero Pulup:**
   * *Username:* `axel`
   * *Email:* `Axelrosero123@gmail.com`
   * *First Name:* `Axel` | *Last Name:* `Rosero Pulup`
-  * Pestaña *Credentials*: Password `123Axel` -> Desactivar *Temporary*.
+  * Pestaña *Credentials*: Password `<definir contraseña segura>` -> Desactivar *Temporary*.
   * Pestaña *Role mapping*: Asignar rol `OPERADOR`.
 * **Jomira Figueroa Chiriboga:**
   * *Username:* `jomira`
   * *Email:* `Jomira123@gmail.com`
   * *First Name:* `Jomira` | *Last Name:* `Figueroa Chiriboga`
-  * Pestaña *Credentials*: Password `Jomira123` -> Desactivar *Temporary*.
+  * Pestaña *Credentials*: Password `<definir contraseña segura>` -> Desactivar *Temporary*.
   * Pestaña *Role mapping*: Asignar rol `DIGITALIZADOR`.
 
 ---

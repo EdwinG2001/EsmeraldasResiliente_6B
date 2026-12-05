@@ -295,59 +295,6 @@ export const LoginPage = () => {
             <ExternalLink className="w-3.5 h-3.5 opacity-70 ml-1" />
           </button>
 
-          {/* Acceso Rápido por Roles para Evaluación de Hackathon */}
-          <div className="pt-2 border-t border-slate-200 dark:border-slate-800">
-            <span className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5 text-center">
-              Perfiles de Prueba Rápidos (Hackathon 6B)
-            </span>
-            <div className="grid grid-cols-2 gap-1.5 text-[10.5px]">
-              <button
-                type="button"
-                onClick={() => {
-                  setUsername('admin');
-                  setPassword('Esmeraldas2026*');
-                }}
-                className="p-1.5 rounded-lg bg-red-50 dark:bg-slate-950/80 hover:bg-red-100 dark:hover:bg-slate-950 border border-red-200 dark:border-red-500/30 text-red-800 dark:text-red-300 font-semibold text-left transition flex items-center gap-1.5"
-              >
-                <span className="w-2 h-2 rounded-full bg-red-500 shrink-0"></span>
-                <span className="truncate">👑 Admin COE</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setUsername('antonella123@gmail.com');
-                  setPassword('123antonella');
-                }}
-                className="p-1.5 rounded-lg bg-purple-50 dark:bg-slate-950/80 hover:bg-purple-100 dark:hover:bg-slate-950 border border-purple-200 dark:border-purple-500/30 text-purple-800 dark:text-purple-300 font-semibold text-left transition flex items-center gap-1.5"
-              >
-                <span className="w-2 h-2 rounded-full bg-purple-500 shrink-0"></span>
-                <span className="truncate">🛡️ Antonella (Gestor)</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setUsername('axelrosero123@gmail.com');
-                  setPassword('123Axel');
-                }}
-                className="p-1.5 rounded-lg bg-amber-50 dark:bg-slate-950/80 hover:bg-amber-100 dark:hover:bg-slate-950 border border-amber-200 dark:border-amber-500/30 text-amber-900 dark:text-amber-300 font-semibold text-left transition flex items-center gap-1.5"
-              >
-                <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0"></span>
-                <span className="truncate">⚡ Axel (Operador)</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setUsername('jomira123@gmail.com');
-                  setPassword('Jomira123');
-                }}
-                className="p-1.5 rounded-lg bg-emerald-50 dark:bg-slate-950/80 hover:bg-emerald-100 dark:hover:bg-slate-950 border border-emerald-200 dark:border-emerald-500/30 text-emerald-800 dark:text-emerald-300 font-semibold text-left transition flex items-center gap-1.5"
-              >
-                <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
-                <span className="truncate">📋 Jomira (Digitalizador)</span>
-              </button>
-            </div>
-          </div>
-
           {/* Enlace para regresar al portal */}
           <div className="text-center pt-2 border-t border-slate-200 dark:border-slate-800">
             <button

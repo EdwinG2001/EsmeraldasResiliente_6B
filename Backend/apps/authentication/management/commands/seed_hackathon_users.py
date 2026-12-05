@@ -1,3 +1,4 @@
+import os
 import uuid
 from django.core.management.base import BaseCommand
 from django.contrib.gis.geos import Point
@@ -15,7 +16,7 @@ class Command(BaseCommand):
             {
                 'email': 'Antonella123@gmail.com',
                 'username': 'antonella',
-                'password': '123antonella',
+                'password_env': 'SEED_GESTOR_PASSWORD',
                 'first_name': 'Antonella',
                 'last_name': 'Garcia Mendoza',
                 'telefono': '0984561234',
@@ -32,7 +33,7 @@ class Command(BaseCommand):
             {
                 'email': 'Axelrosero123@gmail.com',
                 'username': 'axel',
-                'password': '123Axel',
+                'password_env': 'SEED_OPERADOR_PASSWORD',
                 'first_name': 'Axel',
                 'last_name': 'Rosero Pulup',
                 'telefono': '0991234876',
@@ -49,7 +50,7 @@ class Command(BaseCommand):
             {
                 'email': 'Jomira123@gmail.com',
                 'username': 'jomira',
-                'password': 'Jomira123',
+                'password_env': 'SEED_DIGITALIZADOR_PASSWORD',
                 'first_name': 'Jomira',
                 'last_name': 'Figueroa Chiriboga',
                 'telefono': '0979876541',
@@ -68,6 +69,7 @@ class Command(BaseCommand):
         digitalizador_user = None
 
         for u in usuarios_data:
+            password = os.getenv(u['password_env'], '').strip()
             user = Usuario.objects.filter(email__iexact=u['email']).first() or \
                    Usuario.objects.filter(username__iexact=u['username']).first() or \
                    Usuario.objects.filter(telefono=u['telefono']).first() or \
@@ -88,7 +90,8 @@ class Command(BaseCommand):
                 user.barrio_sector = u['barrio_sector']
                 user.direccion_domicilio = u['direccion_domicilio']
                 user.ubicacion_domicilio = u['ubicacion_domicilio']
-                user.set_password(u['password'])
+                if password:
+                    user.set_password(password)
                 user.save()
                 self.stdout.write(self.style.SUCCESS(f"Usuario actualizado: {user.username} ({user.rol})"))
             else:
@@ -108,7 +111,15 @@ class Command(BaseCommand):
                     direccion_domicilio=u['direccion_domicilio'],
                     ubicacion_domicilio=u['ubicacion_domicilio']
                 )
-                user.set_password(u['password'])
+                if password:
+                    user.set_password(password)
+                else:
+                    user.set_unusable_password()
+                    self.stdout.write(
+                        self.style.WARNING(
+                            f"Usuario creado sin contraseña inicial ({user.username}): defina {u['password_env']}"
+                        )
+                    )
                 user.save()
                 self.stdout.write(self.style.SUCCESS(f"Usuario creado: {user.username} ({user.rol})"))
 
