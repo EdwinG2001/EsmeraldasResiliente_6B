@@ -3,11 +3,27 @@ from django.contrib import admin
 from django.urls import path, include, re_path
 from django.conf import settings
 from django.conf.urls.static import static
-from django.views.generic import TemplateView
+from django.http import HttpResponse
+from django.views.decorators.cache import never_cache
 from django.views.static import serve
 
 FRONTEND_DIST_DIR = os.path.abspath(os.path.join(settings.BASE_DIR, '..', 'Frontend', 'dist'))
 ASSETS_DIR = os.path.join(FRONTEND_DIST_DIR, 'assets')
+FRONTEND_INDEX_FILE = os.path.join(FRONTEND_DIST_DIR, 'index.html')
+
+
+@never_cache
+def serve_spa_index(request):
+    """Sirve index.html directo desde disco sin caché para evitar hashes obsoletos tras npm run build."""
+    try:
+        with open(FRONTEND_INDEX_FILE, 'r', encoding='utf-8') as f:
+            return HttpResponse(f.read(), content_type='text/html; charset=utf-8')
+    except FileNotFoundError:
+        return HttpResponse(
+            'Frontend build en progreso o no encontrado. Ejecute npm run build en Frontend.',
+            status=503,
+            content_type='text/plain; charset=utf-8',
+        )
 
 urlpatterns = [
     path('admin/', admin.site.urls),
@@ -38,7 +54,7 @@ urlpatterns = [
     re_path(r'^(?P<path>favicon\.svg|icons\.svg|manifest\.json)$', serve, {'document_root': FRONTEND_DIST_DIR}),
 
     # Catch-all para que cualquier ruta del Frontend (React SPA) cargue index.html en el mismo puerto
-    re_path(r'^(?!api/|admin/|media/|assets/).*$', TemplateView.as_view(template_name='index.html')),
+    re_path(r'^(?!api/|admin/|media/|assets/).*$', serve_spa_index),
 ]
 
 if settings.DEBUG:

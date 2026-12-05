@@ -48,11 +48,11 @@ html.light, body.light {
   border-color: #e2e8f0 !important;
 }
 
-/* Contraste de Textos en Modo Claro */
-.light h1:not([class*="text-sky"]):not([class*="text-emerald"]):not([class*="text-red"]):not([class*="text-amber"]),
-.light h2:not([class*="text-sky"]):not([class*="text-emerald"]):not([class*="text-red"]):not([class*="text-amber"]),
-.light h3:not([class*="text-sky"]):not([class*="text-emerald"]):not([class*="text-red"]):not([class*="text-amber"]),
-.light h4:not([class*="text-sky"]):not([class*="text-emerald"]):not([class*="text-red"]):not([class*="text-amber"]) {
+/* Contraste de Textos en Modo Claro (respeta explícitamente text-white / textos claros sobre fondos oscuros) */
+.light h1:not([class*="text-white"]):not([class*="text-slate-100"]):not([class*="text-slate-200"]):not([class*="text-sky"]):not([class*="text-emerald"]):not([class*="text-red"]):not([class*="text-amber"]):not([class*="text-indigo"]):not([class*="text-purple"]):not([class*="text-rose"]):not([class*="text-orange"]),
+.light h2:not([class*="text-white"]):not([class*="text-slate-100"]):not([class*="text-slate-200"]):not([class*="text-sky"]):not([class*="text-emerald"]):not([class*="text-red"]):not([class*="text-amber"]):not([class*="text-indigo"]):not([class*="text-purple"]):not([class*="text-rose"]):not([class*="text-orange"]),
+.light h3:not([class*="text-white"]):not([class*="text-slate-100"]):not([class*="text-slate-200"]):not([class*="text-sky"]):not([class*="text-emerald"]):not([class*="text-red"]):not([class*="text-amber"]):not([class*="text-indigo"]):not([class*="text-purple"]):not([class*="text-rose"]):not([class*="text-orange"]),
+.light h4:not([class*="text-white"]):not([class*="text-slate-100"]):not([class*="text-slate-200"]):not([class*="text-sky"]):not([class*="text-emerald"]):not([class*="text-red"]):not([class*="text-amber"]):not([class*="text-indigo"]):not([class*="text-purple"]):not([class*="text-rose"]):not([class*="text-orange"]) {
   color: #0f172a;
 }
 
